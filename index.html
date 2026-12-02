@@ -12,8 +12,8 @@ h1{font-size:20px;margin:4px 0}
 button,input{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #8886;background:var(--bg);color:var(--fg)}
 button{background:var(--ac);color:#fff;border:0;cursor:pointer}
 input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
-#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,480px);aspect-ratio:1;border-radius:6px;overflow:hidden}
-.sq{display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,52px);cursor:pointer;position:relative;user-select:none;line-height:1}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:min(92vw,480px);aspect-ratio:1;border-radius:6px;overflow:hidden}
+.sq{aspect-ratio:1/1;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,52px);cursor:pointer;position:relative;user-select:none;line-height:1}
 .sq.l{background:var(--l)}.sq.d{background:var(--d)}
 .sq.sel,.sq.last{background:var(--hl)}
 .sq.mv::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:var(--mv)}
@@ -27,6 +27,7 @@ input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
   <button id="create">Create room</button>
   <span style="margin:0 8px">or</span>
   <input id="code" maxlength="8" placeholder="code"> <button id="join">Join</button>
+  <div style="margin-top:8px"><button id="local" style="background:#6b7280">Play on this device</button></div>
   <div style="margin-top:8px;font-size:13px;opacity:.7">Share the code with a friend. Creator plays white, joiner plays black.</div>
 </div>
 <div class="card" id="info" style="display:none">
@@ -41,7 +42,7 @@ const G={wK:'♔',wQ:'♕',wR:'♖',wB:'♗',wN:'♘',wP:'♙',bK:'♚',bQ:'♛'
 function init(){const b=Array(64).fill(null),o='RNBQKBNR';
  for(let i=0;i<8;i++){b[i]='b'+o[i];b[8+i]='bP';b[48+i]='wP';b[56+i]='w'+o[i];}
  return{b,t:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1,last:null,over:null};}
-let S=init(),me=null,room=null,sel=null,targets=[];
+let S=init(),me=null,room=null,sel=null,targets=[],local=false;
 const col=p=>p&&p[0],typ=p=>p&&p[1];
 function pseudo(b,i,st,att){const p=b[i],c=col(p),t=typ(p),r=i>>3,f=i&7,out=[];
  const add=(rr,ff,capOnly)=>{if(rr<0||rr>7||ff<0||ff>7)return false;const j=rr*8+ff,q=b[j];
@@ -84,7 +85,7 @@ function render(){const bd=$('board');bd.innerHTML='';const flip=me==='b';
   if(p){const s=document.createElement('span');s.className=col(p);s.textContent=G[p];d.appendChild(s);}
   d.onclick=()=>click(i);bd.appendChild(d);}
  const st=S.over||status(S);let msg;
- if(!me&&!room)msg='Create or join a room to start';
+ if(!me&&!room&&!local)msg='Create or join a room to start';
  else if(st&&st!=='check')msg=st;
  else{msg=(S.t==='w'?'White':'Black')+' to move'+(st==='check'?' — check!':'');
   if(room&&me!=='s')msg+=S.t===me?' (your turn)':' (waiting for opponent)';}
@@ -98,7 +99,7 @@ function click(i){if(S.over||status(S)&&status(S)!=='check')return;
 function send(){if(room)room.emit('state',S).catch(()=>{});}
 async function enter(code,role){
  const rm=window.claude&&await claude.use('room');
- if(!rm){$('status').textContent='Online rooms are unavailable here. Open this page in claude.ai.';return;}
+ if(!rm){$('status').textContent=window.claude?'Online rooms did not connect. Make sure you are signed in to claude.ai and open the published link in a normal browser tab, then reload. Or use Play on this device.':'Online rooms only work when this page is opened from its claude.ai artifact link, not as a downloaded file or preview.';return;}
  try{room=await rm.join('chess-'+code);}catch(e){$('status').textContent='Could not join: '+(e.message||e.code);return;}
  me=role;$('lobby').style.display='none';$('info').style.display='';$('rc').textContent=code;
  $('role').textContent=role==='w'?'You are White':role==='b'?'You are Black':'Spectating';
@@ -108,6 +109,7 @@ async function enter(code,role){
  room.on('reset',m=>{if(m.isMe)return;S=init();sel=null;targets=[];render();});
  room.emit('hello',{}).catch(()=>{});render();}
 const mk=()=>{const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<5;i++)s+=a[Math.random()*a.length|0];return s;};
+$('local').onclick=()=>{local=true;me=null;$('lobby').style.display='none';$('reset').style.display='';render();};
 $('create').onclick=()=>enter(mk(),'w');
 $('join').onclick=()=>{const c=$('code').value.trim().toLowerCase();if(!/^[a-z0-9]{3,8}$/.test(c))return;enter(c,'b');};
 $('copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($('rc').textContent).catch(()=>{});};
