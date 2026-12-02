@@ -21,7 +21,7 @@ input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
 .w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}.b{color:#111}
 #status{font-weight:600}
 .code{font-size:26px;letter-spacing:4px;font-weight:700}
-</style></head><body>
+</style><script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script></head><body>
 <h1>♞ Chess Rooms</h1>
 <div class="card" id="lobby">
   <button id="create">Create room</button>
@@ -97,8 +97,22 @@ function click(i){if(S.over||status(S)&&status(S)!=='check')return;
  if(p&&col(p)===S.t&&(!me||me==='s'||col(p)===me)&&me!=='s'){sel=i;targets=legal(S,i);}else{sel=null;targets=[];}
  render();}
 function send(){if(room)room.emit('state',S).catch(()=>{});}
+function showRoom(code,role){me=role;$('lobby').style.display='none';$('info').style.display='';$('rc').textContent=code;
+ $('role').textContent=role==='w'?'You are White':'You are Black';$('reset').style.display='';render();}
+function peerEnter(code,role){
+ showRoom(code,role);$('status').textContent=role==='w'?'Waiting for your friend to join...':'Connecting...';
+ const id='chessroom-'+code,peer=new Peer(role==='w'?id:undefined);
+ const wire=c=>{const opened=()=>{room={emit:(t,d)=>{try{c.send({t,d});}catch(e){}return Promise.resolve();}};
+   if(role==='w')send();render();};
+  c.on('data',m=>{if(m.t==='state'){S=m.d;sel=null;targets=[];render();}else if(m.t==='reset'){S=init();sel=null;targets=[];render();}});
+  c.on('close',()=>{room=null;$('status').textContent='Opponent disconnected';});
+  if(c.open)opened();else c.on('open',opened);};
+ peer.on('open',()=>{if(role==='b')wire(peer.connect(id,{reliable:true}));});
+ peer.on('connection',wire);
+ peer.on('error',e=>{$('status').textContent=e.type==='unavailable-id'?'Code already in use. Reload and create a new room.':e.type==='peer-unavailable'?'No room with that code. Check it and try again.':'Connection error: '+e.type;});}
 async function enter(code,role){
  const rm=window.claude&&await claude.use('room');
+ if(!rm&&window.Peer){return peerEnter(code,role);}
  if(!rm){$('status').textContent=window.claude?'Online rooms did not connect. Make sure you are signed in to claude.ai and open the published link in a normal browser tab, then reload. Or use Play on this device.':'Online rooms only work when this page is opened from its claude.ai artifact link, not as a downloaded file or preview.';return;}
  try{room=await rm.join('chess-'+code);}catch(e){$('status').textContent='Could not join: '+(e.message||e.code);return;}
  me=role;$('lobby').style.display='none';$('info').style.display='';$('rc').textContent=code;
