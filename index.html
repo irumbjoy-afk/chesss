@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Chess Rooms</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f1ea;--fg:#222;--l:#eeeed2;--d:#769656;--hl:#f6f669;--mv:rgba(20,85,30,.5);--card:#fff;--ac:#2d6a4f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d1f1c;--fg:#eee;--card:#2a2d29;--l:#c9c9ad;--d:#5c7a45}}
+:root[data-theme="dark"]{--bg:#1d1f1c;--fg:#eee;--card:#2a2d29;--l:#c9c9ad;--d:#5c7a45}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{display:flex;flex-direction:column;align-items:center;padding:12px;gap:10px}
+h1{font-size:20px;margin:4px 0}
+.card{background:var(--card);border-radius:12px;padding:12px;width:min(92vw,480px);box-sizing:border-box;text-align:center}
+button,input{font:inherit;padding:9px 14px;border-radius:8px;border:1px solid #8886;background:var(--bg);color:var(--fg)}
+button{background:var(--ac);color:#fff;border:0;cursor:pointer}
+input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,480px);aspect-ratio:1;border-radius:6px;overflow:hidden}
+.sq{display:flex;align-items:center;justify-content:center;font-size:min(9.5vw,52px);cursor:pointer;position:relative;user-select:none;line-height:1}
+.sq.l{background:var(--l)}.sq.d{background:var(--d)}
+.sq.sel,.sq.last{background:var(--hl)}
+.sq.mv::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:var(--mv)}
+.sq.chk{background:#e5484d}
+.w{color:#fff;text-shadow:0 0 2px #000,0 0 2px #000,0 0 3px #000}.b{color:#111}
+#status{font-weight:600}
+.code{font-size:26px;letter-spacing:4px;font-weight:700}
+</style></head><body>
+<h1>♞ Chess Rooms</h1>
+<div class="card" id="lobby">
+  <button id="create">Create room</button>
+  <span style="margin:0 8px">or</span>
+  <input id="code" maxlength="8" placeholder="code"> <button id="join">Join</button>
+  <div style="margin-top:8px;font-size:13px;opacity:.7">Share the code with a friend. Creator plays white, joiner plays black.</div>
+</div>
+<div class="card" id="info" style="display:none">
+  Room <span class="code" id="rc"></span> <button id="copy">Copy</button>
+  <div id="role" style="margin-top:4px"></div>
+</div>
+<div id="board"></div>
+<div class="card"><div id="status">Create or join a room to start</div>
+  <button id="reset" style="margin-top:8px;display:none">New game</button></div>
+<script>
+const G={wK:'♔',wQ:'♕',wR:'♖',wB:'♗',wN:'♘',wP:'♙',bK:'♚',bQ:'♛',bR:'♜',bB:'♝',bN:'♞',bP:'♟'};
+function init(){const b=Array(64).fill(null),o='RNBQKBNR';
+ for(let i=0;i<8;i++){b[i]='b'+o[i];b[8+i]='bP';b[48+i]='wP';b[56+i]='w'+o[i];}
+ return{b,t:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1,last:null,over:null};}
+let S=init(),me=null,room=null,sel=null,targets=[];
+const col=p=>p&&p[0],typ=p=>p&&p[1];
+function pseudo(b,i,st,att){const p=b[i],c=col(p),t=typ(p),r=i>>3,f=i&7,out=[];
+ const add=(rr,ff,capOnly)=>{if(rr<0||rr>7||ff<0||ff>7)return false;const j=rr*8+ff,q=b[j];
+  if(q&&col(q)===c)return false;out.push(j);return !q;};
+ if(t==='P'){const d=c==='w'?-1:1,st0=c==='w'?6:1;
+  for(const df of[-1,1]){const rr=r+d,ff=f+df;if(rr<0||rr>7||ff<0||ff>7)continue;const j=rr*8+ff;
+   if(att||(b[j]&&col(b[j])!==c)||j===st.ep)out.push(j);}
+  if(!att){const j=(r+d)*8+f;if(!b[j]){out.push(j);const k=(r+2*d)*8+f;if(r===st0&&!b[k])out.push(k);}}}
+ else if(t==='N'){for(const[a,e]of[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]])add(r+a,f+e);}
+ else if(t==='K'){for(let a=-1;a<=1;a++)for(let e=-1;e<=1;e++)if(a||e)add(r+a,f+e);}
+ else{const dirs=[];if(t!=='B')dirs.push([1,0],[-1,0],[0,1],[0,-1]);if(t!=='R')dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+  for(const[a,e]of dirs){let rr=r+a,ff=f+e;while(add(rr,ff)){rr+=a;ff+=e;}}}
+ return out;}
+function attacked(b,sq,by){for(let i=0;i<64;i++)if(b[i]&&col(b[i])===by&&pseudo(b,i,{ep:-1},true).includes(sq))return true;return false;}
+function kingSq(b,c){return b.findIndex(p=>p===c+'K');}
+function apply(st,f,t){const b=st.b.slice(),p=b[f],c=col(p),n={b,t:c==='w'?'b':'w',c:{...st.c},ep:-1,last:[f,t],over:null};
+ if(typ(p)==='P'&&t===st.ep)b[t+(c==='w'?8:-8)]=null;
+ if(typ(p)==='P'&&Math.abs(t-f)===16)n.ep=(f+t)/2;
+ if(typ(p)==='K'&&Math.abs(t-f)===2){const rf=t>f?f+3:f-4,rt=t>f?f+1:f-1;b[rt]=b[rf];b[rf]=null;}
+ b[t]=p;b[f]=null;
+ if(typ(p)==='P'&&(t>>3===0||t>>3===7))b[t]=c+'Q';
+ if(typ(p)==='K'){n.c[c+'K']=0;n.c[c+'Q']=0;}
+ for(const s of[f,t]){if(s===63)n.c.wK=0;if(s===56)n.c.wQ=0;if(s===7)n.c.bK=0;if(s===0)n.c.bQ=0;}
+ return n;}
+function legal(st,i){const p=st.b[i];if(!p)return[];const c=col(p),e=c==='w'?'b':'w';let m=pseudo(st.b,i,st,false);
+ if(typ(p)==='K'){const home=c==='w'?60:4;if(i===home&&!attacked(st.b,i,e)){
+  if(st.c[c+'K']&&!st.b[i+1]&&!st.b[i+2]&&st.b[i+3]===c+'R'&&!attacked(st.b,i+1,e))m.push(i+2);
+  if(st.c[c+'Q']&&!st.b[i-1]&&!st.b[i-2]&&!st.b[i-3]&&st.b[i-4]===c+'R'&&!attacked(st.b,i-1,e))m.push(i-2);}}
+ return m.filter(t=>{const n=apply(st,i,t);return !attacked(n.b,kingSq(n.b,c),e);});}
+function status(st){let any=false;for(let i=0;i<64;i++)if(st.b[i]&&col(st.b[i])===st.t&&legal(st,i).length){any=true;break;}
+ const inC=attacked(st.b,kingSq(st.b,st.t),st.t==='w'?'b':'w');
+ if(!any)return inC?(st.t==='w'?'Black':'White')+' wins by checkmate':'Stalemate';return inC?'check':null;}
+const $=id=>document.getElementById(id);
+function render(){const bd=$('board');bd.innerHTML='';const flip=me==='b';
+ const ck=S.b.findIndex((p,i)=>p&&typ(p)==='K'&&col(p)===S.t&&attacked(S.b,i,S.t==='w'?'b':'w'));
+ for(let k=0;k<64;k++){const i=flip?63-k:k,d=document.createElement('div'),p=S.b[i];
+  d.className='sq '+(((i>>3)+(i&7))%2?'d':'l');
+  if(S.last&&S.last.includes(i))d.classList.add('last');if(i===ck)d.classList.add('chk');
+  if(i===sel)d.classList.add('sel');if(targets.includes(i))d.classList.add('mv');
+  if(p){const s=document.createElement('span');s.className=col(p);s.textContent=G[p];d.appendChild(s);}
+  d.onclick=()=>click(i);bd.appendChild(d);}
+ const st=S.over||status(S);let msg;
+ if(!me&&!room)msg='Create or join a room to start';
+ else if(st&&st!=='check')msg=st;
+ else{msg=(S.t==='w'?'White':'Black')+' to move'+(st==='check'?' — check!':'');
+  if(room&&me!=='s')msg+=S.t===me?' (your turn)':' (waiting for opponent)';}
+ $('status').textContent=msg;}
+function click(i){if(S.over||status(S)&&status(S)!=='check')return;
+ if(me&&me!=='s'&&S.t!==me)return;
+ const p=S.b[i];
+ if(sel!==null&&targets.includes(i)){S=apply(S,sel,i);S.over=null;sel=null;targets=[];render();send();return;}
+ if(p&&col(p)===S.t&&(!me||me==='s'||col(p)===me)&&me!=='s'){sel=i;targets=legal(S,i);}else{sel=null;targets=[];}
+ render();}
+function send(){if(room)room.emit('state',S).catch(()=>{});}
+async function enter(code,role){
+ const rm=window.claude&&await claude.use('room');
+ if(!rm){$('status').textContent='Online rooms are unavailable here. Open this page in claude.ai.';return;}
+ try{room=await rm.join('chess-'+code);}catch(e){$('status').textContent='Could not join: '+(e.message||e.code);return;}
+ me=role;$('lobby').style.display='none';$('info').style.display='';$('rc').textContent=code;
+ $('role').textContent=role==='w'?'You are White':role==='b'?'You are Black':'Spectating';
+ $('reset').style.display=role==='s'?'none':'';
+ room.on('state',m=>{if(m.isMe)return;S=m.data;sel=null;targets=[];render();});
+ room.on('hello',m=>{if(!m.isMe&&me!=='s')send();});
+ room.on('reset',m=>{if(m.isMe)return;S=init();sel=null;targets=[];render();});
+ room.emit('hello',{}).catch(()=>{});render();}
+const mk=()=>{const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<5;i++)s+=a[Math.random()*a.length|0];return s;};
+$('create').onclick=()=>enter(mk(),'w');
+$('join').onclick=()=>{const c=$('code').value.trim().toLowerCase();if(!/^[a-z0-9]{3,8}$/.test(c))return;enter(c,'b');};
+$('copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($('rc').textContent).catch(()=>{});};
+$('reset').onclick=()=>{S=init();sel=null;targets=[];render();if(room){room.emit('reset',{}).catch(()=>{});send();}};
+render();
+</script></body></html>
