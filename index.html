@@ -31,6 +31,7 @@ input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
   <button id="create">Create room</button>
   <span style="margin:0 8px">or</span>
   <input id="code" maxlength="8" placeholder="code"> <button id="join">Join</button>
+  <div style="margin-top:10px;font-size:14px"><label><input type="checkbox" id="tmOn" style="width:auto"> Timer</label> <select id="tmMin" style="padding:6px"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>30</option></select> min per player</div>
   <div style="margin-top:8px"><button id="local" style="background:#6b7280">Play on this device</button></div>
   <div style="margin-top:8px;font-size:13px;opacity:.7">Share the code with a friend. Creator plays white, joiner plays black.</div>
 </div>
@@ -38,16 +39,19 @@ input{width:110px;text-transform:lowercase;text-align:center;letter-spacing:2px}
   Room <span class="code" id="rc"></span> <button id="copy">Copy</button>
   <div id="role" style="margin-top:4px"></div>
 </div>
+<div class="card" id="clocks" style="display:none;justify-content:space-around;font-size:18px"><span id="cw"></span><span id="cb"></span></div>
 <div id="wrap"><div id="ranks"></div><div id="board"></div><div></div><div id="files"></div></div>
 <div class="card"><div id="status">Create or join a room to start</div>
   <button id="undo" style="margin-top:8px;display:none;background:#6b7280">Undo</button>
   <button id="reset" style="margin-top:8px;display:none">New game</button></div>
+<div class="card" id="cap" style="font-size:22px;text-align:left"></div>
 <div class="card"><b>Moves</b><div id="moves" style="display:flex;flex-wrap:wrap;gap:4px 14px;max-height:130px;overflow:auto;margin-top:6px;font-size:14px;text-align:left"></div></div>
 <script>
 const G={wK:'♔',wQ:'♕',wR:'♖',wB:'♗',wN:'♘',wP:'♙',bK:'♚',bQ:'♛',bR:'♜',bB:'♝',bN:'♞',bP:'♟'};
 function init(){const b=Array(64).fill(null),o='RNBQKBNR';
  for(let i=0;i<8;i++){b[i]='b'+o[i];b[8+i]='bP';b[48+i]='wP';b[56+i]='w'+o[i];}
- return{b,t:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1,last:null,over:null,h:[]};}
+ return{b,t:'w',c:{wK:1,wQ:1,bK:1,bQ:1},ep:-1,last:null,over:null,h:[],cap:{w:[],b:[]},clk:TM.on?{w:TM.mins*60000,b:TM.mins*60000}:null,mins:TM.mins};}
+let TM={on:false,mins:10},since=Date.now(),ended=false;
 let S=init(),me=null,room=null,sel=null,targets=[],local=false,U=[];
 const col=p=>p&&p[0],typ=p=>p&&p[1];
 function pseudo(b,i,st,att){const p=b[i],c=col(p),t=typ(p),r=i>>3,f=i&7,out=[];
@@ -99,7 +103,18 @@ function render(){const bd=$('board');bd.innerHTML='';const flip=me==='b';
   if(room&&me!=='s')msg+=S.t===me?' (your turn)':' (waiting for opponent)';}
  $('status').textContent=msg;
  const h=S.h||[];let out='';for(let k=0;k<h.length;k+=2)out+='<span><b>'+(k/2+1)+'.</b> '+h[k]+' '+(h[k+1]||'')+'</span>';
- const mv=$('moves');mv.innerHTML=out||'<span style="opacity:.6">No moves yet</span>';mv.scrollTop=mv.scrollHeight;}
+ const mv=$('moves');mv.innerHTML=out||'<span style="opacity:.6">No moves yet</span>';mv.scrollTop=mv.scrollHeight;
+ ended=!!(st&&st!=='check');
+ const cp=S.cap||{w:[],b:[]},ord='QRBNP',srt=a=>a.slice().sort((x,y)=>ord.indexOf(x)-ord.indexOf(y));
+ const row=side=>{const k=side==='w'?'b':'w';return srt(cp[side]).map(t=>'<span class="'+k+'">'+G[k+t]+'</span>').join('')||'<span style="opacity:.5;font-size:14px">none</span>';};
+ $('cap').innerHTML='<div>White took: '+row('w')+'</div><div>Black took: '+row('b')+'</div>';
+ showClocks();}
+function fmt(ms){const s=Math.ceil(Math.max(0,ms)/1000);return (s/60|0)+':'+String(s%60).padStart(2,'0');}
+function rem(s){let r=S.clk[s];if(S.t===s&&S.h.length&&!ended&&!S.over)r-=Date.now()-since;return r;}
+function showClocks(){const c=$('clocks');if(!S.clk){c.style.display='none';return;}c.style.display='flex';
+ for(const s of['w','b']){const e=$('c'+s);e.textContent=(s==='w'?'♔ White ':'♚ Black ')+fmt(rem(s));const on=S.t===s&&!ended&&!S.over;e.style.fontWeight=on?'700':'400';e.style.opacity=on?'1':'.6';}}
+setInterval(()=>{if(!S.clk||S.over||ended)return;if(rem(S.t)<=0){S.over=(S.t==='w'?'Black':'White')+' wins on time';render();}else showClocks();},250);
+function readTM(){TM={on:$('tmOn').checked,mins:+$('tmMin').value};S=init();since=Date.now();}
 function sanOf(st,f,t){const p=st.b[f],ty=typ(p),sq=i=>'abcdefgh'[i&7]+(8-(i>>3));
  if(ty==='K'&&Math.abs(t-f)===2)return t>f?'O-O':'O-O-O';
  const cap=st.b[t]||(ty==='P'&&t===st.ep);
@@ -108,6 +123,9 @@ function sanOf(st,f,t){const p=st.b[f],ty=typ(p),sq=i=>'abcdefgh'[i&7]+(8-(i>>3)
  return s+(cap?'x':'')+sq(t);}
 function doMove(f,t){const san=sanOf(S,f,t);if(local)U.push(S);const n=apply(S,f,t),st=status(n);
  n.h=(S.h||[]).concat(san+(st==='check'?'+':st&&st.includes('checkmate')?'#':''));
+const mover=col(S.b[f]),cp0=S.cap||{w:[],b:[]};n.cap={w:cp0.w.slice(),b:cp0.b.slice()};
+ const capp=S.b[t]||(typ(S.b[f])==='P'&&t===S.ep?S.b[t+(mover==='w'?8:-8)]:null);if(capp)n.cap[mover].push(typ(capp));
+ if(S.clk){n.clk={...S.clk};n.mins=S.mins;if((S.h||[]).length)n.clk[mover]-=Date.now()-since;since=Date.now();}
  S=n;sel=null;targets=[];render();send();}
 function click(i){if(S.over||status(S)&&status(S)!=='check')return;
  if(me&&me!=='s'&&S.t!==me)return;
@@ -123,7 +141,7 @@ function peerEnter(code,role){
  const id='chessroom-'+code,peer=new Peer(role==='w'?id:undefined);
  const wire=c=>{const opened=()=>{room={emit:(t,d)=>{try{c.send({t,d});}catch(e){}return Promise.resolve();}};
    if(role==='w')send();render();};
-  c.on('data',m=>{if(m.t==='state'){S=m.d;sel=null;targets=[];render();}else if(m.t==='reset'){S=init();sel=null;targets=[];render();}});
+  c.on('data',m=>{if(m.t==='state'){S=m.d;since=Date.now();if(S.clk)TM={on:true,mins:S.mins};sel=null;targets=[];render();}else if(m.t==='reset'){S=init();sel=null;targets=[];render();}});
   c.on('close',()=>{room=null;$('status').textContent='Opponent disconnected';});
   if(c.open)opened();else c.on('open',opened);};
  peer.on('open',()=>{if(role==='b')wire(peer.connect(id,{reliable:true}));});
@@ -137,16 +155,16 @@ async function enter(code,role){
  me=role;$('lobby').style.display='none';$('info').style.display='';$('rc').textContent=code;
  $('role').textContent=role==='w'?'You are White':role==='b'?'You are Black':'Spectating';
  $('reset').style.display=role==='s'?'none':'';
- room.on('state',m=>{if(m.isMe)return;S=m.data;sel=null;targets=[];render();});
+ room.on('state',m=>{if(m.isMe)return;S=m.data;since=Date.now();if(S.clk)TM={on:true,mins:S.mins};sel=null;targets=[];render();});
  room.on('hello',m=>{if(!m.isMe&&me!=='s')send();});
  room.on('reset',m=>{if(m.isMe)return;S=init();sel=null;targets=[];render();});
  room.emit('hello',{}).catch(()=>{});render();}
 const mk=()=>{const a='abcdefghjkmnpqrstuvwxyz23456789';let s='';for(let i=0;i<5;i++)s+=a[Math.random()*a.length|0];return s;};
-$('local').onclick=()=>{local=true;me=null;$('lobby').style.display='none';$('reset').style.display='';$('undo').style.display='';render();};
-$('undo').onclick=()=>{if(U.length){S=U.pop();sel=null;targets=[];render();}};
-$('create').onclick=()=>enter(mk(),'w');
+$('local').onclick=()=>{readTM();local=true;me=null;$('lobby').style.display='none';$('reset').style.display='';$('undo').style.display='';render();};
+$('undo').onclick=()=>{if(U.length){S=U.pop();since=Date.now();sel=null;targets=[];render();}};
+$('create').onclick=()=>{readTM();enter(mk(),'w');};
 $('join').onclick=()=>{const c=$('code').value.trim().toLowerCase();if(!/^[a-z0-9]{3,8}$/.test(c))return;enter(c,'b');};
 $('copy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText($('rc').textContent).catch(()=>{});};
-$('reset').onclick=()=>{U=[];S=init();sel=null;targets=[];render();if(room){room.emit('reset',{}).catch(()=>{});send();}};
+$('reset').onclick=()=>{U=[];S=init();since=Date.now();sel=null;targets=[];render();if(room){room.emit('reset',{}).catch(()=>{});send();}};
 render();
 </script></body></html>
